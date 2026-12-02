@@ -1,0 +1,6 @@
+paths:
+  .github/workflows/build-and-distribute.yml:
+    ignore:
+      # job.workflow_sha was added to GitHub Actions in September 2026 and is not yet known to actionlint.
+      # Remove this once actionlint supports it.
+      - 'property "workflow_sha" is not defined in object type'
