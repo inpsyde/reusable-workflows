@@ -49,6 +49,11 @@ on:
         default: ''
         required: false
         type: string
+      TIMEOUT_MINUTES:
+        description: Maximum number of minutes the job may run before it is cancelled.
+        default: 5
+        required: false
+        type: number
     secrets:
       NPM_REGISTRY_TOKEN:
         description: Authentication for the private npm registry.
@@ -68,7 +73,7 @@ on:
 
 jobs:
   static-analysis-assets:
-    timeout-minutes: 5
+    timeout-minutes: ${{ inputs.TIMEOUT_MINUTES }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -108,9 +113,11 @@ jobs:
 
       - name: Lint style files
         if: ${{ contains(fromJSON(inputs.LINT_TOOLS), 'style') }}
+        env:
+          FORMATTER_DIR: ${{ runner.temp }}/stylelint-formatter-github
         run: |
-          npm install --no-save --no-package-lock "@csstools/stylelint-formatter-github@2.0.0"
-          ./node_modules/.bin/wp-scripts lint-style ${{ inputs.STYLELINT_ARGS }} --custom-formatter @csstools/stylelint-formatter-github
+          npm install --prefix "$FORMATTER_DIR" --no-save --no-package-lock --legacy-peer-deps "@csstools/stylelint-formatter-github@2.0.0"
+          ./node_modules/.bin/wp-scripts lint-style ${{ inputs.STYLELINT_ARGS }} --custom-formatter "$FORMATTER_DIR/node_modules/@csstools/stylelint-formatter-github/index.mjs"
 
       - name: Lint markdown files
         if: ${{ contains(fromJSON(inputs.LINT_TOOLS), 'md-docs') }}

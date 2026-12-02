@@ -32,6 +32,7 @@ jobs:
 | `STYLELINT_ARGS`        | `''`                            | Set of arguments passed to `wp-script lint-style`                                                                                                                  |
 | `MARKDOWNLINT_ARGS`     | `''`                            | Set of arguments passed to `wp-script lint-md-docs`                                                                                                                |
 | `PACKAGE_JSONLINT_ARGS` | `''`                            | Set of arguments passed to `wp-scripts lint-pkg-json`                                                                                                              |
+| `TIMEOUT_MINUTES`       | `5`                             | Maximum number of minutes the job may run before it is cancelled                                                                                                   |
 
 > :information_source: **By default, "pkg-json" is not part of the `LINT_TOOLS` input.**  
 > :information_source: **The `--custom-formatter @csstools/stylelint-formatter-github` flag is hardcoded into the `wp-script lint-style`
