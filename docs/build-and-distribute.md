@@ -2,18 +2,20 @@
 
 This action can be used to build plugin and theme archives and push them to corresponding build branches in a controlled and isolated environment via GitHub Actions.
 
-To achieve that, the reusable workflow:
+To achieve that, the reusable workflow runs three jobs:
 
-1. Inspects the origin branch and determines the correlating build branch (strips `dev/` prefix)
-2. Checks whether the build branch already contains a build with the same inputs — if so, skips steps 3–9 entirely (see [Duplicate run detection](#duplicate-run-detection))
-3. Installs dependencies (including dev-dependencies) defined in `composer.json`
-4. Installs Node.js dependencies and compiles assets via `npm run build`
-5. Updates version and SHA information in plugin/theme headers and `package.json`
-6. Executes [WordPress Translation Downloader](https://github.com/inpsyde/wp-translation-downloader) if configured by the package
-7. Executes [PHP-Scoper](https://github.com/humbug/php-scoper) if configured by the package
-8. Applies `.distignore` file filtering if present
-9. Commits and pushes the build artifact to the determined build branch
-10. Uploads the build as a GitHub Actions artifact for download
+1. **`resolve`**
+   1. Determines the package version and the correlating build branch (strips `dev/` prefix)
+   2. Checks whether the build branch already contains a build with the same inputs (see [Duplicate run detection](#duplicate-run-detection))
+2. **`build`** — skipped entirely if a matching build exists
+   1. Installs dependencies (including dev-dependencies) defined in `composer.json`
+   2. Installs Node.js dependencies and compiles assets via `npm run build`
+   3. Updates version and SHA information in plugin/theme headers and `package.json`
+   4. Executes [WordPress Translation Downloader](https://github.com/inpsyde/wp-translation-downloader) if configured by the package
+   5. Executes [PHP-Scoper](https://github.com/humbug/php-scoper) if configured by the package
+   6. Applies `.distignore` file filtering if present
+   7. Commits and pushes the build to the determined build branch
+3. **`package`** — uploads the build commit (freshly built or reused) as a GitHub Actions artifact for download
 
 ## Branch naming convention
 
@@ -181,7 +183,7 @@ By default, the workflow strips the `dev/` prefix from the origin branch to dete
 - Ensure your `package.json` includes a `build` script for asset compilation
 - Use `.distignore` to exclude development files from the final build
 - Consider using [path filters](https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#example-including-paths) to avoid unnecessary builds when only documentation changes
-- Use [concurrency settings](https://docs.github.com/en/actions/using-jobs/using-concurrency) to prevent conflicts when multiple pushes occur rapidly — the workflow serializes concurrent builds for the same SHA internally, so a queued second run with the same inputs will skip the actual build and resolve via the existing build
+- Use [concurrency settings](https://docs.github.com/en/actions/using-jobs/using-concurrency) in the calling workflow if needed. The workflow itself already serializes runs per build branch (see [Concurrency](#concurrency)), so don't reuse its group name `build-and-distribute-<branch>` in the calling job, as that would deadlock
 
 ```yml
 name: Build and push assets
@@ -284,8 +286,8 @@ Before any toolchain setup, the workflow computes a build fingerprint (a SHA-256
 
 The workflow then searches the **whole history** of the build branch, not just its tip, for a commit with the same fingerprint:
 
-- **Match:** All build steps are skipped. The artifact is created from the matching commit, and nothing is pushed — the build branch stays untouched.
-- **No match:** The package is built, committed with its fingerprint, and pushed.
+- **Match:** The `build` job is skipped. The artifact is created from the matching commit, and nothing is pushed — the build branch stays untouched.
+- **No match:** The `build` job builds the package, commits it with its fingerprint, and pushes it.
 
 As a result, the same commit can be built with different inputs without them interfering. For example, a release build with an explicit `PACKAGE_VERSION` always rebuilds, even if a development build of the same commit already exists, while re-running that release build reuses it.
 
@@ -293,6 +295,18 @@ This is transparent to downstream jobs: the `artifact` and `build-commit` output
 
 > [!IMPORTANT]
 > Do not rewrite the history of build branches (squash, force-push). Removed builds can no longer be found and are rebuilt.
+
+### Concurrency
+
+All runs targeting the same build branch are serialized as a whole (lookup, build, and push), so a queued run always sees the build pushed by the run before it. Two identical runs never build twice, and two different commits on the same branch never race on push.
+
+GitHub keeps at most one pending run per concurrency group, and a newly queued run cancels the pending one. For rapid pushes this means intermediate commits may not be built, which is usually fine for a build branch.
+
+> [!WARNING]
+> A pending release run (explicit `PACKAGE_VERSION`) is cancelled as well if a development push to the same branch is queued after it. The release run then shows as cancelled and has to be re-run.
+
+The concurrency group uses `BUILT_BRANCH_NAME` if given, otherwise the origin branch name (e.g. `dev/main`), because workflow expressions cannot strip the `dev/` prefix.
+
 ### Distignore Support
 
 If a `.distignore` file is present, the workflow will:
@@ -308,7 +322,7 @@ This is particularly useful for excluding source files, tests, and development t
 The workflow produces two outputs:
 
 1. **Build Branch**: The compiled code pushed to the build branch (e.g., `dev/main` → `main`)
-2. **GitHub Artifact**: A downloadable archive named `{package-name}-{version}` containing the build (without `.git` folder)
+2. **GitHub Artifact**: A downloadable archive named `{package-name}-{version}` containing exactly the files committed in the build commit (without `.git` folder)
 
 ### Workflow outputs
 
