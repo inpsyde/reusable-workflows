@@ -242,12 +242,19 @@ jobs:
       # Identifies a build by everything that affects its output. Hashed because it is stored in a commit trailer.
       - name: Compute build fingerprint
         env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
           BUILD_INPUTS: |
             ${{ github.sha }}
             ${{ job.workflow_sha }}
             ${{ env.PACKAGE_VERSION }}
             ${{ toJSON(inputs) }}
-        run: echo "BUILD_KEY=$(printf '%s' "$BUILD_INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
+        run: |
+          # Without the workflow revision, a fix to this workflow would not invalidate builds made before it.
+          if [ -z "$WORKFLOW_SHA" ]; then
+            echo "::error::job.workflow_sha is empty. It requires GitHub-hosted runners or runner v2.334.0+ and is not available on GHES."
+            exit 1
+          fi
+          echo "BUILD_KEY=$(printf '%s' "$BUILD_INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
       # Searches the whole build branch history, not just its tip, so alternating
       # inputs (e.g. a dev build and a release build of the same commit) don't rebuild each other away.
