@@ -108,9 +108,14 @@ jobs:
 
           EXTRACTION_ERROR=0
 
-          # Reads the complete header value, so a build-stamped version like "1.2.3+main.abc1234"
-          # is rejected instead of being truncated to "1.2.3" and passing the comparison below.
-          PLUGIN_FILE_VERSION=$(sed -nE '/^[[:space:]*#@]*Version:/{s/^[[:space:]*#@]*Version:[[:space:]]*([^[:space:]]*).*$/\1/p;q}' "$PLUGIN_FILE")
+          # Mirrors WordPress' get_file_data(): optional "<?php", then blanks or comment characters,
+          # case-insensitive field name, comment closers stripped. Reads the complete value, so e.g.
+          # "1.2.3+main.abc1234" or "1.2.3-rc1" is rejected instead of being truncated to "1.2.3".
+          header_value() {
+            sed -nE "\%^([[:blank:]]*<\?php)?[[:blank:]/*#@]*$1:%I{s%^([[:blank:]]*<\?php)?[[:blank:]/*#@]*$1:(.*)$%\2%I;s%[[:space:]]*(\*/|\?>).*%%;s%^[[:space:]]+|[[:space:]]+$%%g;p;q}" "$2"
+          }
+
+          PLUGIN_FILE_VERSION=$(header_value 'Version' "$PLUGIN_FILE")
           if [ -z "$PLUGIN_FILE_VERSION" ]; then
             echo "❌ Could not extract version from $PLUGIN_FILE"
             EXTRACTION_ERROR=1
@@ -120,7 +125,7 @@ jobs:
             echo "❌ readme.txt not found"
             EXTRACTION_ERROR=1
           else
-            README_VERSION=$(grep -m1 'Stable tag:' readme.txt | grep -oP '[\d]+\.[\d]+\.[\d]+' || true)
+            README_VERSION=$(header_value 'Stable tag' readme.txt)
             if [ -z "$README_VERSION" ]; then
               echo "❌ Could not extract 'Stable tag:' from readme.txt"
               EXTRACTION_ERROR=1

@@ -351,8 +351,10 @@ jobs:
         with:
           name: ${{ needs.build-and-distribute.outputs.artifact }}
 
+  # Releases only: development builds have no MAJOR.MINOR.PATCH version to publish.
   publish:
     needs: build-and-distribute
+    if: ${{ inputs.PACKAGE_VERSION != '' }}
     uses: inpsyde/reusable-workflows/.github/workflows/wordpress-org-release.yml@main
     secrets: inherit
     with:
