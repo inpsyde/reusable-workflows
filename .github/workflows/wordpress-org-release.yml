@@ -108,7 +108,9 @@ jobs:
 
           EXTRACTION_ERROR=0
 
-          PLUGIN_FILE_VERSION=$(grep -m1 'Version:' "$PLUGIN_FILE" | grep -oP '[\d]+\.[\d]+\.[\d]+')
+          # Reads the complete header value, so a build-stamped version like "1.2.3+main.abc1234"
+          # is rejected instead of being truncated to "1.2.3" and passing the comparison below.
+          PLUGIN_FILE_VERSION=$(sed -nE '/^[[:space:]*#@]*Version:/{s/^[[:space:]*#@]*Version:[[:space:]]*([^[:space:]]*).*$/\1/p;q}' "$PLUGIN_FILE")
           if [ -z "$PLUGIN_FILE_VERSION" ]; then
             echo "❌ Could not extract version from $PLUGIN_FILE"
             EXTRACTION_ERROR=1

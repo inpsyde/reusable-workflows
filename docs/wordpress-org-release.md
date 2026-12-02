@@ -6,7 +6,7 @@ To achieve that, this workflow:
 
 1. Validates that `PLUGIN_VERSION` is formatted as `MAJOR.MINOR.PATCH`
 2. Checks out the Git repository at `GIT_REF`
-3. Verifies that the plugin file header's `Version:` matches `PLUGIN_VERSION`
+3. Verifies that the plugin file header's `Version:` exactly equals `PLUGIN_VERSION` (a build-stamped version like `1.2.3+main.abc1234` is rejected for `1.2.3`)
 4. Checks out the WordPress.org SVN repository (trunk is fully checked out; tag contents are never fetched — only tag names are listed when needed for the checks below)
 5. Verifies `readme.txt`'s `Stable tag`, depending on `UPDATE_TRUNK_ONLY`:
    - `true` (trunk-only): must already exist as a published SVN tag

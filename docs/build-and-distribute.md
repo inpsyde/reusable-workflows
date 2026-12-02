@@ -5,7 +5,7 @@ This action can be used to build plugin and theme archives and push them to corr
 To achieve that, the reusable workflow:
 
 1. Inspects the origin branch and determines the correlating build branch (strips `dev/` prefix)
-2. Checks whether the build branch already contains the current commit SHA — if so, skips steps 3–8 entirely (see [Duplicate run detection](#duplicate-run-detection))
+2. Checks whether the build branch already contains a build with the same inputs — if so, skips steps 3–9 entirely (see [Duplicate run detection](#duplicate-run-detection))
 3. Installs dependencies (including dev-dependencies) defined in `composer.json`
 4. Installs Node.js dependencies and compiles assets via `npm run build`
 5. Updates version and SHA information in plugin/theme headers and `package.json`
@@ -31,17 +31,20 @@ This approach keeps source code separate from build artifacts while maintaining 
 If no `PACKAGE_VERSION` is provided, the workflow automatically:
 
 1. Fetches the latest GitHub Release from the repository
-2. Strips the `dev/` prefix from the branch name and normalizes it to be semver-compatible
-3. Creates a pre-release version like `1.2.3-main` or `2.0.0-abc-123`
-4. Falls back to `0.0.0-{branch}` if no published release exists
+2. Strips the `dev/` prefix from the branch name and normalizes it to be semver-compatible (characters other than letters, digits, and hyphens become hyphens, the result is lowercased)
+3. Appends the normalized branch name and the short (7-character) commit SHA as semver build metadata: `{release}+{branch}.{short-sha}`
+4. Falls back to `0.0.0+{branch}.{short-sha}` if no published release exists
 
 **Examples:**
 
-- `dev/main` with latest tag `1.2.3` → `1.2.3-main`
-- `dev/ABC-123` with latest tag `1.2.3` → `1.2.3-abc-123`
-- `dev/feature/user-auth` with latest tag `2.0.0` → `2.0.0-feature-user-auth`
+- `dev/main` at commit `abc1234…` with latest tag `1.2.3` → `1.2.3+main.abc1234`
+- `dev/ABC-123` at commit `def5678…` with latest tag `1.2.3` → `1.2.3+abc-123.def5678`
+- `dev/feature/user-auth` at commit `0a1b2c3…` with latest tag `2.0.0` → `2.0.0+feature-user-auth.0a1b2c3`
 
-This ensures every build has a unique, meaningful version identifier that traces back to both the base release and the source branch.
+This ensures every build has a unique, meaningful version identifier that traces back to the base release, the source branch, and the exact commit.
+
+> [!NOTE]
+> The suffix is build metadata (`+`), not a pre-release identifier (`-`). Semver ignores build metadata when comparing versions, so `1.2.3+main.abc1234` has the same precedence as `1.2.3`. It does **not** sort before the release, unlike a pre-release such as `1.2.3-main` would.
 
 ### GitHub Release tag format
 
@@ -150,7 +153,7 @@ jobs:
 | `PHP_TOOLS`           | `''`                                             | PHP tools supported by shivammathur/setup-php to be installed                                                                                                      |
 | `COMPOSER_ARGS`       | `'--no-dev --prefer-dist --optimize-autoloader'` | Set of arguments passed to Composer when gathering production dependencies                                                                                         |
 | `PACKAGE_NAME`        | `''`                                             | The name of the package (falls back to the repository name)                                                                                                        |
-| `PACKAGE_VERSION`     | `''`                                             | The new package version. If not provided, will use the latest GitHub Release version with branch name as pre-release identifier                                    |
+| `PACKAGE_VERSION`     | `''`                                             | The new package version. If not provided, will use the latest GitHub Release version with branch name and short SHA as build metadata                              |
 | `PRE_SCRIPT`          | `''`                                             | Run custom shell code before creating the release archive                                                                                                          |
 | `BUILT_BRANCH_NAME`   | `''`                                             | Override the automatic build branch naming (defaults to stripping `dev/` prefix from origin branch)                                                                |
 
@@ -178,7 +181,7 @@ By default, the workflow strips the `dev/` prefix from the origin branch to dete
 - Ensure your `package.json` includes a `build` script for asset compilation
 - Use `.distignore` to exclude development files from the final build
 - Consider using [path filters](https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#example-including-paths) to avoid unnecessary builds when only documentation changes
-- Use [concurrency settings](https://docs.github.com/en/actions/using-jobs/using-concurrency) to prevent conflicts when multiple pushes occur rapidly — the workflow serializes concurrent builds for the same SHA internally, so a queued second run will skip the actual build and resolve via the pre-built artifact
+- Use [concurrency settings](https://docs.github.com/en/actions/using-jobs/using-concurrency) to prevent conflicts when multiple pushes occur rapidly — the workflow serializes concurrent builds for the same SHA internally, so a queued second run with the same inputs will skip the actual build and resolve via the existing build
 
 ```yml
 name: Build and push assets
@@ -194,7 +197,7 @@ on:
   workflow_dispatch:
     inputs:
       CUSTOM_PACKAGE_VERSION:
-        description: 'Custom Package Version (skip auto-detection of pre-release version)'
+        description: 'Custom Package Version (skip auto-generation of the development version)'
         required: false
       CUSTOM_BUILD_BRANCH:
         description: 'Custom build branch name'
@@ -275,14 +278,21 @@ If a `scoper.inc.php` file is present, the workflow will:
 
 ### Duplicate run detection
 
-The workflow detects when the build branch already contains a build for the current commit SHA and skips the entire compilation pipeline in that case.
+The workflow detects when the build branch already contains a build made from the same inputs and skips the entire compilation pipeline in that case.
 
-After each successful build, the commit SHA is written into the `SHA:` header of `style.css` (themes) or the main plugin PHP file (plugins). On subsequent runs for the same commit, the workflow reads that field from the remote build branch _before_ any toolchain setup. If the SHA matches, all build and compile steps are skipped and the workflow proceeds directly to packaging the existing build branch content and uploading the artifact.
+Before any toolchain setup, the workflow computes a build fingerprint (a SHA-256 hash) from everything that affects the build output: the commit SHA, the resolved package version, all workflow inputs, and the revision of this reusable workflow itself. `ENV_VARS` is a secret and is not part of the fingerprint: changing it alone does not trigger a rebuild. Every build commit records its fingerprint in a `Build-Key:` commit trailer.
 
-This is transparent to downstream jobs: the `artifact` output is always populated, whether the build was freshly compiled or reused.
+The workflow then searches the **whole history** of the build branch, not just its tip, for a commit with the same fingerprint:
 
-**Applies to WordPress plugins and themes only.** Library projects do not embed a `SHA:` field, so they always rebuild.
+- **Match:** All build steps are skipped. The artifact is created from the matching commit, and nothing is pushed — the build branch stays untouched.
+- **No match:** The package is built, committed with its fingerprint, and pushed.
 
+As a result, the same commit can be built with different inputs without them interfering. For example, a release build with an explicit `PACKAGE_VERSION` always rebuilds, even if a development build of the same commit already exists, while re-running that release build reuses it.
+
+This is transparent to downstream jobs: the `artifact` and `build-commit` outputs are always populated, whether the build was freshly compiled or reused.
+
+> [!IMPORTANT]
+> Do not rewrite the history of build branches (squash, force-push). Removed builds can no longer be found and are rebuilt.
 ### Distignore Support
 
 If a `.distignore` file is present, the workflow will:
@@ -300,9 +310,16 @@ The workflow produces two outputs:
 1. **Build Branch**: The compiled code pushed to the build branch (e.g., `dev/main` → `main`)
 2. **GitHub Artifact**: A downloadable archive named `{package-name}-{version}` containing the build (without `.git` folder)
 
-### Workflow output
+### Workflow outputs
 
-The artifact name is also exposed as a workflow output called `artifact`, so downstream jobs in the calling workflow can reference it without having to reconstruct the name themselves:
+| Name           | Description                                                  |
+|----------------|--------------------------------------------------------------|
+| `artifact`     | Name of the uploaded GitHub artifact                         |
+| `build-commit` | SHA of the build branch commit the artifact was created from |
+
+When tagging, deploying, or publishing a build, always reference `build-commit` (or the artifact) instead of the build branch name. If a build is reused (see [Duplicate run detection](#duplicate-run-detection)), it is not necessarily the tip of the build branch, so a branch name can resolve to a different build than the one this run produced.
+
+Downstream jobs in the calling workflow can reference the outputs without having to reconstruct them:
 
 ```yml
 jobs:
@@ -319,6 +336,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build-and-distribute.outputs.artifact }}
+
+  publish:
+    needs: build-and-distribute
+    uses: inpsyde/reusable-workflows/.github/workflows/wordpress-org-release.yml@main
+    secrets: inherit
+    with:
+      SVN_PLUGIN_SLUG: my-plugin
+      PLUGIN_VERSION: ${{ inputs.PACKAGE_VERSION }}
+      GIT_REF: ${{ needs.build-and-distribute.outputs.build-commit }}
+      UPDATE_TRUNK_ONLY: false
 ```
 
 ## Migration from previous workflows
