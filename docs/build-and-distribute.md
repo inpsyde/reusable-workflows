@@ -293,6 +293,7 @@ This is transparent to downstream jobs: the `artifact` and `build-commit` output
 
 > [!IMPORTANT]
 > Do not rewrite the history of build branches (squash, force-push). Removed builds can no longer be found and are rebuilt.
+
 ### Distignore Support
 
 If a `.distignore` file is present, the workflow will:
