@@ -28,6 +28,11 @@ on:
         default: ''
         required: false
         type: string
+      CODECOV:
+        description: Whether to collect code coverage and upload it to Codecov.
+        default: false
+        required: false
+        type: boolean
       CODECOV_FLAGS:
         description: Flags to be passed to Codecov.
         default: 'unittests'
@@ -126,15 +131,10 @@ jobs:
         run: ${{ format('{0} {1}', inputs.PACKAGE_MANAGER, env.ARGS) }}
 
       - name: Run Jest
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        run: |
-          COVERAGE_ARGS=""
-          [ -n "$CODECOV_TOKEN" ] && COVERAGE_ARGS="--coverage"
-          ./node_modules/.bin/jest $COVERAGE_ARGS ${{ inputs.JEST_ARGS }}
+        run: ./node_modules/.bin/jest ${{ inputs.CODECOV && '--coverage' || '' }} ${{ inputs.JEST_ARGS }}
 
       - name: Upload coverage to Codecov
-        if: ${{ hashFiles('coverage/lcov.info') != '' }}
+        if: ${{ inputs.CODECOV }}
         uses: codecov/codecov-action@v6
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

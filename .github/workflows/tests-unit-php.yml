@@ -23,6 +23,11 @@ on:
         default: '--coverage-text'
         required: false
         type: string
+      CODECOV:
+        description: Whether to collect code coverage and upload it to Codecov.
+        default: false
+        required: false
+        type: boolean
       CODECOV_FLAGS:
         description: Flags to be passed to Codecov.
         default: 'unittests'
@@ -63,6 +68,7 @@ jobs:
         with:
           php-version: ${{ inputs.PHP_VERSION }}
           extensions: ${{ inputs.PHP_EXTENSIONS }}
+          coverage: ${{ inputs.CODECOV && 'pcov' || '' }}
 
       - name: Set up problem matchers for PHPUnit
         run: echo "::add-matcher::${{ runner.tool_cache }}/phpunit.json"
@@ -75,15 +81,10 @@ jobs:
           composer-options: ${{ inputs.COMPOSER_ARGS }}
 
       - name: Run PHPUnit
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        run: |
-          COVERAGE_ARGS=""
-          [ -n "$CODECOV_TOKEN" ] && COVERAGE_ARGS="--coverage-clover coverage.xml"
-          ./$(composer config bin-dir)/phpunit $COVERAGE_ARGS ${{ inputs.PHPUNIT_ARGS }}
+        run: ./$(composer config bin-dir)/phpunit ${{ inputs.CODECOV && '--coverage-clover coverage.xml' || '' }} ${{ inputs.PHPUNIT_ARGS }}
 
       - name: Upload coverage to Codecov
-        if: ${{ hashFiles('coverage.xml') != '' }}
+        if: ${{ inputs.CODECOV }}
         uses: codecov/codecov-action@v6
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
