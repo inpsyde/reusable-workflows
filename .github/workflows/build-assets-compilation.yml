@@ -9,8 +9,8 @@ on:
         default: ''
         required: false
       NODE_VERSION:
-        description: Node version with which the static code analysis is to be executed.
-        default: 18
+        description: Node version with which the assets will be compiled. If empty, the major version from engines.node in package.json is used.
+        default: ''
         required: false
         type: string
       NPM_REGISTRY_DOMAIN:
@@ -62,8 +62,6 @@ jobs:
   assets-compilation:
     timeout-minutes: 5
     runs-on: ubuntu-latest
-    env:
-      NODE_CACHE_MODE: ''
     steps:
       - name: Deprecation warning
         run: echo "::warning::This workflow is deprecated and will be removed soon. Use .github/workflows/build-and-distribute.yml instead."
@@ -78,13 +76,13 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up custom environment variables
         env:
           ENV_VARS: ${{ secrets.ENV_VARS }}
         if: ${{ env.ENV_VARS }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             JSON
@@ -95,7 +93,7 @@ jobs:
         env:
           GITHUB_USER_SSH_KEY: ${{ secrets.GITHUB_USER_SSH_KEY }}
         if: ${{ env.GITHUB_USER_SSH_KEY != '' }}
-        uses: webfactory/ssh-agent@v0.9.1
+        uses: webfactory/ssh-agent@a6f90b1f127823b31d4d4a8d96047790581349bd # v0.9.1
         with:
           ssh-private-key: ${{ env.GITHUB_USER_SSH_KEY }}
 
@@ -108,35 +106,26 @@ jobs:
           git config --global user.email "${{ env.GITHUB_USER_EMAIL }}"
           git config --global user.name "${{ env.GITHUB_USER_NAME }}"
 
-      - name: Set up node cache mode
-        run: |
-          if [ "${{ inputs.PACKAGE_MANAGER }}" == 'npm' ] && { [ -f "${GITHUB_WORKSPACE}/package-lock.json" ] || [ -f "${GITHUB_WORKSPACE}/npm-shrinkwrap.json" ]; }; then
-            echo "NODE_CACHE_MODE=npm" >> $GITHUB_ENV
-          elif [ "${{ inputs.PACKAGE_MANAGER }}" == 'yarn' ] && [ -f "${GITHUB_WORKSPACE}/yarn.lock" ]; then
-            echo "NODE_CACHE_MODE=yarn" >> $GITHUB_ENV
-          else
-            echo "No lock files found or unknown package manager"
-          fi
-
       - name: Set up node
-        uses: actions/setup-node@v4
-        env:
-          NODE_OPTIONS: ${{ inputs.NODE_OPTIONS }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_REGISTRY_TOKEN }}
+        uses: inpsyde/reusable-workflows/.github/actions/setup-node@6fa02cd6f055bc5161f433af6f442806ff1721d9 # main
         with:
           node-version: ${{ inputs.NODE_VERSION }}
+          node-version-fallback: '18'
           registry-url: ${{ inputs.NPM_REGISTRY_DOMAIN }}
-          cache: ${{ env.NODE_CACHE_MODE }}
+          node-auth-token: ${{ secrets.NPM_REGISTRY_TOKEN }}
+          node-options: ${{ inputs.NODE_OPTIONS }}
+          package-manager: ${{ inputs.PACKAGE_MANAGER }}
+          install-dependencies: 'false'
 
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2.37.2
         with:
           php-version: ${{ inputs.PHP_VERSION }}
           tools: composer
           coverage: none
 
       - name: Install Composer dependencies
-        uses: ramsey/composer-install@v3
+        uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # v4.0.0
         env:
           COMPOSER_AUTH: '${{ secrets.COMPOSER_AUTH_JSON }}'
         with:
@@ -165,7 +154,7 @@ jobs:
         run: composer compile-assets ${{ inputs.COMPILE_ASSETS_ARGS }}
 
       - name: Upload assets artifact [DEV]
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !contains(github.ref, 'refs/tags/') }}
         with:
           name: assets-${{ env.ASSETS_HASH }}
@@ -174,14 +163,14 @@ jobs:
           include-hidden-files: true
 
       - name: Zip assets folder [PROD]
-        uses: montudor/action-zip@v1
+        uses: montudor/action-zip@a8e75c9faefcd80fac3baf53ef40b9b119d5b702 # v1.0.0
         if: ${{ contains(github.ref, 'refs/tags/') }}
         with:
           args: zip -qq -r assets-${{ env.TAG_NAME }}.zip assets
 
       - name: Upload release attachment [PROD]
         if: ${{ contains(github.ref, 'refs/tags/') }}
-        uses: svenstaro/upload-release-action@v2
+        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # v2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: assets-${{ env.TAG_NAME }}.zip

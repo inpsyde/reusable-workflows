@@ -33,8 +33,8 @@ on:
         default: false
         required: false
       NODE_VERSION:
-        description: Node version with which the node script will be executed.
-        default: '24'
+        description: Node version with which the node script will be executed. If empty, the major version from engines.node in package.json is used.
+        default: ''
         required: false
         type: string
       NPM_REGISTRY_DOMAIN:
@@ -54,7 +54,7 @@ on:
         type: string
       PLAYWRIGHT_BROWSER_ARGS:
         description: Set of arguments passed to `npx playwright install`.
-        default: '--with-deps'
+        default: ''
         required: false
         type: string
       PRE_SCRIPT:
@@ -68,10 +68,24 @@ on:
         required: false
         type: string
       NGROK_DOMAIN:
-        description: Reserved ngrok domain for the tunnel (paid account). Required when NGROK_AUTH_TOKEN is provided.
+        description: >
+          Ngrok domain for the tunnel (paid account): a reserved domain or a host under a wildcard reservation.
+          Must be unique per concurrently running job. Omit for a random ngrok URL.
         default: ''
         required: false
         type: string
+      NGROK_ENABLED:
+        description: Whether to enable the ngrok tunnel integration.
+        default: true
+        required: false
+        type: boolean
+      NGROK_REWRITE_URLS:
+        description: >
+          Whether to point WordPress URLs and WP_BASE_URL to the ngrok tunnel.
+          Set to false to keep the site local and route only selected traffic (e.g. webhooks) through the tunnel via NGROK_URL.
+        default: true
+        required: false
+        type: boolean
       TESTRAIL_PLAN_ID:
         description: TestRail plan ID for reporting.
         default: ''
@@ -116,64 +130,32 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PHP_CHECK: false
-      NODE_CACHE_MODE: ''
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up SSH
-        env:
-          GITHUB_USER_SSH_KEY: ${{ secrets.GITHUB_USER_SSH_KEY }}
-        if: ${{ env.GITHUB_USER_SSH_KEY != '' }}
-        uses: webfactory/ssh-agent@v0.9.1
-        with:
-          ssh-private-key: ${{ env.GITHUB_USER_SSH_KEY }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Git
-        env:
-          GITHUB_USER_EMAIL: ${{ secrets.GITHUB_USER_EMAIL }}
-          GITHUB_USER_NAME: ${{ secrets.GITHUB_USER_NAME }}
-        if: ${{ env.GITHUB_USER_EMAIL != '' && env.GITHUB_USER_NAME != '' }}
-        run: |
-          git config --global user.email "${{ env.GITHUB_USER_EMAIL }}"
-          git config --global user.name "${{ env.GITHUB_USER_NAME }}"
-
-      - name: Set up node cache mode
-        run: |
-          if [ -f "${GITHUB_WORKSPACE}/package-lock.json" ] || [ -f "${GITHUB_WORKSPACE}/npm-shrinkwrap.json" ]; then
-            echo "NODE_CACHE_MODE=npm" >> $GITHUB_ENV
-          else
-            echo "No lock files found or unknown package manager"
-          fi
+        uses: inpsyde/reusable-workflows/.github/actions/setup-git@ce4cfd9ad8176f895d09ae11cb12dd65590cc94e # main
+        with:
+          ssh-private-key: ${{ secrets.GITHUB_USER_SSH_KEY }}
+          user-email: ${{ secrets.GITHUB_USER_EMAIL }}
+          user-name: ${{ secrets.GITHUB_USER_NAME }}
 
       - name: Set up PHP
         if: ${{ inputs.COMPOSER_DEPS_INSTALL }}
-        uses: shivammathur/setup-php@v2
+        uses: inpsyde/reusable-workflows/.github/actions/setup-php@ce4cfd9ad8176f895d09ae11cb12dd65590cc94e # main
         with:
           php-version: ${{ inputs.PHP_VERSION }}
-          extensions: ${{ inputs.PHP_EXTENSIONS }}
-          tools: composer
-          coverage: none
+          php-extensions: ${{ inputs.PHP_EXTENSIONS }}
+          composer-auth-json: ${{ secrets.COMPOSER_AUTH_JSON }}
 
-      - name: Install Composer dependencies
-        if: ${{ inputs.COMPOSER_DEPS_INSTALL }}
-        uses: ramsey/composer-install@v3
-        env:
-          COMPOSER_AUTH: '${{ secrets.COMPOSER_AUTH_JSON }}'
-        with:
-          composer-options: '--prefer-dist'
-
-      - name: Set up node
-        uses: actions/setup-node@v4
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_REGISTRY_TOKEN }}
+      - name: Set up Node
+        uses: inpsyde/reusable-workflows/.github/actions/setup-node@6fa02cd6f055bc5161f433af6f442806ff1721d9 # main
         with:
           node-version: ${{ inputs.NODE_VERSION }}
+          node-version-fallback: '24'
           registry-url: ${{ inputs.NPM_REGISTRY_DOMAIN }}
-          cache: ${{ env.NODE_CACHE_MODE }}
-
-      - name: Install dependencies
-        run: npm ${{ env.NODE_CACHE_MODE == 'npm' && 'ci' || 'install' }}
+          node-auth-token: ${{ secrets.NPM_REGISTRY_TOKEN }}
 
       - name: Build assets
         run: npm run build --if-present
@@ -188,9 +170,31 @@ jobs:
           sed -i "s/'__composer_autoload_files'/\'__composer_autoload_files_${{ github.sha }}'/g" "build/vendor/composer/autoload_real.php"
           rsync -av ./build/ . && rm -rf ./build/
 
-      - name: Install Playwright dependencies
+      # Strip --with-deps from caller-supplied args so it's not duplicated on install
+      # and doesn't get passed to install-deps, which doesn't accept it.
+      - name: Normalize Playwright browser args
+        id: playwright-args
         run: |
-          npx playwright install ${{ inputs.PLAYWRIGHT_BROWSER_ARGS }}
+          ARGS=$(echo '${{ inputs.PLAYWRIGHT_BROWSER_ARGS }}' | sed 's/--with-deps//g' | xargs)
+          echo "args=$ARGS" >> "$GITHUB_OUTPUT"
+
+      # Key = lockfile hash (Playwright version proxy) + browser args.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json', 'npm-shrinkwrap.json') }}-${{ steps.playwright-args.outputs.args }}
+
+      - name: Cache miss; install Playwright dependencies
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
+        run: |
+          npx playwright install ${{ steps.playwright-args.outputs.args }} --with-deps
+
+      - name: Cache hit; install only OS dependencies for Playwright browsers
+        if: ${{ steps.playwright-cache.outputs.cache-hit == 'true' }}
+        run: |
+          npx playwright install-deps ${{ steps.playwright-args.outputs.args }}
 
       - name: Create environment file
         env:
@@ -222,7 +226,7 @@ jobs:
       - name: Install ngrok
         env:
           NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
-        if: ${{ env.NGROK_AUTH_TOKEN != '' }}
+        if: ${{ inputs.NGROK_ENABLED && env.NGROK_AUTH_TOKEN != '' }}
         run: |
           curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc \
             | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null
@@ -234,34 +238,75 @@ jobs:
         env:
           NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
           NGROK_DOMAIN: ${{ inputs.NGROK_DOMAIN }}
-        if: ${{ env.NGROK_AUTH_TOKEN != '' }}
+        if: ${{ inputs.NGROK_ENABLED && env.NGROK_AUTH_TOKEN != '' }}
         run: |
           ngrok config add-authtoken "$NGROK_AUTH_TOKEN"
 
-          DOMAIN_FLAG=""
+          URL_FLAG=""
           if [ -n "$NGROK_DOMAIN" ]; then
-            DOMAIN_FLAG="--domain=$NGROK_DOMAIN"
+            # DNS is case-insensitive, and GitHub expressions cannot lowercase matrix values.
+            NGROK_DOMAIN="${NGROK_DOMAIN,,}"
+            if [[ "$NGROK_DOMAIN" != *.* ]]; then
+              echo "::error::NGROK_DOMAIN '$NGROK_DOMAIN' must be a full hostname, e.g. '$NGROK_DOMAIN.e2e.example.com' for a wildcard reservation"
+              exit 1
+            fi
+            if ! [[ "$NGROK_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+              echo "::error::NGROK_DOMAIN '$NGROK_DOMAIN' must be a hostname (a-z, 0-9, '-' and '.')"
+              exit 1
+            fi
+            URL_FLAG="--url=https://$NGROK_DOMAIN"
           fi
 
-          ngrok http 80 $DOMAIN_FLAG --log=stdout --log-level=info > /tmp/ngrok.log 2>&1 &
-          sleep 3
+          ngrok http 80 $URL_FLAG --log=stdout --log-level=info > /tmp/ngrok.log 2>&1 &
+          NGROK_PID=$!
 
-          NGROK_URL=$(curl -s http://127.0.0.1:4040/api/tunnels \
-            | jq -r '.tunnels[] | select(.proto=="https") | .public_url')
+          NGROK_URL=""
+          for i in $(seq 1 30); do
+            NGROK_URL=$(curl -s http://127.0.0.1:4040/api/tunnels \
+              | jq -r '.tunnels[] | select(.proto=="https") | .public_url')
+            if [ -n "$NGROK_URL" ]; then
+              break
+            fi
+            # Stop waiting once ngrok has exited (e.g. invalid token, ERR_NGROK_334).
+            if ! kill -0 "$NGROK_PID" 2>/dev/null; then
+              echo "ngrok exited before the tunnel came up"
+              break
+            fi
+            sleep 1
+          done
+
           echo "Ngrok URL: $NGROK_URL"
 
           if [ -z "$NGROK_URL" ]; then
-            echo "::error::Failed to get ngrok tunnel URL"
+            if grep -q "ERR_NGROK_334" /tmp/ngrok.log; then
+              echo "::error::The ngrok endpoint is already online in another job or run. Use a unique NGROK_DOMAIN per concurrently running job."
+            else
+              echo "::error::Failed to get ngrok tunnel URL"
+            fi
             cat /tmp/ngrok.log
             exit 1
           fi
 
           echo "NGROK_URL=$NGROK_URL" >> "$GITHUB_ENV"
 
+      - name: Trust ngrok forwarded HTTPS scheme
+        env:
+          NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+        if: ${{ inputs.NGROK_ENABLED && env.NGROK_AUTH_TOKEN != '' }}
+        run: |
+          npx wp-env run tests-cli wp eval '
+          $dir = WPMU_PLUGIN_DIR;
+          if ( ! is_dir( $dir ) ) {
+              mkdir( $dir, 0777, true );
+          }
+          $code = "<?php\nif ( ! empty( \$_SERVER[\"HTTP_X_FORWARDED_PROTO\"] ) && \$_SERVER[\"HTTP_X_FORWARDED_PROTO\"] === \"https\" ) {\n\t\$_SERVER[\"HTTPS\"] = \"on\";\n}\n";
+          file_put_contents( $dir . "/00-ngrok-forwarded-proto.php", $code );
+          '
+
       - name: Update WordPress URLs to ngrok
         env:
           NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
-        if: ${{ env.NGROK_AUTH_TOKEN != '' }}
+        if: ${{ inputs.NGROK_ENABLED && inputs.NGROK_REWRITE_URLS && env.NGROK_AUTH_TOKEN != '' }}
         run: |
           npx wp-env run tests-cli wp config set WP_SITEURL "$NGROK_URL"
           npx wp-env run tests-cli wp config set WP_HOME "$NGROK_URL"
@@ -281,12 +326,42 @@ jobs:
         run: |
           # Ensure .env.ci is deleted on exit
           trap 'rm -f .env.ci' EXIT
-          
+
           npm run ${{ inputs.PLAYWRIGHT_SCRIPT }}
+
+      - name: Summarize requests received by ngrok
+        env:
+          NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+        if: ${{ always() && inputs.NGROK_ENABLED && env.NGROK_AUTH_TOKEN != '' }}
+        run: |
+          # Lists what reached the tunnel during the tests (e.g. webhooks), to tell
+          # "never delivered" apart from "delivered but rejected by the site".
+          # Only method, path and status are shown: query strings can carry tokens, and the
+          # summary is public on public repos. '|' and '`' are URL-encoded to keep the table intact.
+          if ! REQUESTS=$(curl -sf "http://127.0.0.1:4040/api/requests/http?limit=100"); then
+            echo "ngrok agent API not reachable, no request summary available."
+            exit 0
+          fi
+
+          COUNT=$(echo "$REQUESTS" | jq '.requests | length')
+          ROWS=$(echo "$REQUESTS" | jq -r '.requests | reverse | .[]
+            | [.start, "\(.request.method) \(.request.uri | split("?")[0] | gsub("[|]"; "%7C") | gsub("`"; "%60"))", (.response.status_code // "no response" | tostring)]
+            | @tsv')
+
+          echo "ngrok received $COUNT request(s) (up to the 100 most recent):"
+          echo "$ROWS"
+
+          {
+            echo "### Requests received by ngrok ($COUNT)"
+            echo ""
+            echo "| Time | Request | Status |"
+            echo "|------|---------|--------|"
+            echo "$ROWS" | awk -F'\t' 'NF { printf "| %s | `%s` | %s |\n", $1, $2, $3 }'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ inputs.PLAYWRIGHT_ARTIFACT_NAME }}
           path: | 
@@ -300,3 +375,4 @@ jobs:
         run: |
           echo "Tests failed! Check the artifacts for details."
           exit 1
+          

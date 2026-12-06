@@ -9,6 +9,6 @@ on:
 
 jobs:
   wp-scripts-lint:
-    uses: inpsyde/reusable-workflows/.github/workflows/wp-scripts-lint.yml@main
+    uses: ./.github/workflows/wp-scripts-lint.yml
     with:
       LINT_TOOLS: '["md-docs"]'

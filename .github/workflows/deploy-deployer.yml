@@ -28,13 +28,17 @@ on:
         required: false
         type: string
       NODE_VERSION:
-        description: Node.js version to use when npm workspaces are detected.
-        default: '22'
+        description: Node.js version to use when npm workspaces are detected. If empty, the major version from engines.node in package.json is used.
+        default: ''
         required: false
         type: string
       NPM_REGISTRY_DOMAIN:
         description: Domain of the private npm registry.
         default: https://npm.pkg.github.com/
+        required: false
+        type: string
+      OVPN_GATEWAY_IP:
+        description: The IP address of the OpenVPN gateway.
         required: false
         type: string
     secrets:
@@ -53,8 +57,14 @@ on:
       DEPLOY_USER:
         description: SSH user on the target host.
         required: false
-      WIREGUARD_CONFIGURATION:
-        description: The full content of the WireGuard configuration file.
+      OVPN_CONFIG:
+        description: The full content of the OpenVPN configuration file.
+        required: false
+      OVPN_USERNAME:
+        description: The username to authenticate with the OpenVPN server.
+        required: false
+      OVPN_PASSWORD:
+        description: The password to authenticate with the OpenVPN server.
         required: false
       NPM_REGISTRY_TOKEN:
         description: Authentication for the private npm registry.
@@ -63,44 +73,42 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      NODE_CACHE_MODE: ''
       COMPOSER_NO_DEV: 1
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           ssh-key: ${{ secrets.GITHUB_USER_SSH_KEY }}
 
-      - name: Set up SSH
-        uses: webfactory/ssh-agent@v0.9.1
+      - name: Set up Git
+        uses: inpsyde/reusable-workflows/.github/actions/setup-git@ce4cfd9ad8176f895d09ae11cb12dd65590cc94e # main
         with:
           ssh-private-key: ${{ secrets.GITHUB_USER_SSH_KEY }}
 
+      - name: Set up OpenVPN
+        uses: inpsyde/reusable-workflows/.github/actions/setup-openvpn@fb7d12d355d68ab634a38e339e5bfbae98885ab9 # main
+        env:
+          OVPN_CONFIG: ${{ secrets.OVPN_CONFIG }}
+          OVPN_USERNAME: ${{ secrets.OVPN_USERNAME }}
+          OVPN_PASSWORD: ${{ secrets.OVPN_PASSWORD }}
+          OVPN_GATEWAY_IP: ${{ inputs.OVPN_GATEWAY_IP }}
+        if: ${{ env.OVPN_CONFIG != '' && env.OVPN_USERNAME != '' && env.OVPN_PASSWORD != '' && env.OVPN_GATEWAY_IP != '' }}
+        with:
+          ovpn-config: ${{ env.OVPN_CONFIG }}
+          ovpn-username: ${{ env.OVPN_USERNAME }}
+          ovpn-password: ${{ env.OVPN_PASSWORD }}
+          ovpn-gateway-ip: ${{ env.OVPN_GATEWAY_IP }}
+
       - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+        uses: inpsyde/reusable-workflows/.github/actions/setup-php@ce4cfd9ad8176f895d09ae11cb12dd65590cc94e # main
         with:
           php-version: ${{ inputs.PHP_VERSION }}
-          extensions: ${{ inputs.PHP_EXTENSIONS }}
-          tools: composer, ${{ inputs.PHP_TOOLS }}
-          coverage: none
-
-      - name: Set up WireGuard
-        uses: inpsyde/actions/setup-wireguard@v1
-        env:
-          WIREGUARD_CONFIGURATION: ${{ secrets.WIREGUARD_CONFIGURATION }}
-        if: ${{ env.WIREGUARD_CONFIGURATION != '' }}
-        with:
-          wireguard-configuration: ${{ secrets.WIREGUARD_CONFIGURATION }}
-
-      - name: Validate composer.json and composer.lock
-        run: composer validate
-
-      - name: Install Composer dependencies
-        uses: ramsey/composer-install@v3
-        env:
-          COMPOSER_AUTH: '${{ secrets.COMPOSER_AUTH_JSON }}'
+          php-extensions: ${{ inputs.PHP_EXTENSIONS }}
+          php-tools: 'composer, ${{ inputs.PHP_TOOLS }}'
+          composer-options: ''
+          composer-auth-json: ${{ secrets.COMPOSER_AUTH_JSON }}
 
       - name: Detect npm workspaces
         id: npm-workspaces
@@ -111,34 +119,21 @@ jobs:
             echo "enabled=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Set up node cache mode
-        run: |
-          if [ -f "${GITHUB_WORKSPACE}/package-lock.json" ] || [ -f "${GITHUB_WORKSPACE}/npm-shrinkwrap.json" ]; then
-            echo "NODE_CACHE_MODE=npm" >> $GITHUB_ENV
-          else
-            echo "No lock files found or unknown package manager"
-          fi
-
-      - name: Set up node
+      - name: Set up Node
         if: steps.npm-workspaces.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_REGISTRY_TOKEN }}
+        uses: inpsyde/reusable-workflows/.github/actions/setup-node@6fa02cd6f055bc5161f433af6f442806ff1721d9 # main
         with:
           node-version: ${{ inputs.NODE_VERSION }}
+          node-version-fallback: '22'
           registry-url: ${{ inputs.NPM_REGISTRY_DOMAIN }}
-          cache: ${{ env.NODE_CACHE_MODE }}
-
-      - name: Install npm dependencies
-        if: steps.npm-workspaces.outputs.enabled == 'true'
-        run: npm ${{ env.NODE_CACHE_MODE == 'npm' && 'ci' || 'install' }}
+          node-auth-token: ${{ secrets.NPM_REGISTRY_TOKEN }}
 
       - name: Run the build using workspaces
         if: steps.npm-workspaces.outputs.enabled == 'true'
         run: npm run build -ws --if-present
 
       - name: Install Deployer
-        uses: ramsey/composer-install@v3
+        uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda # v4.0.0
         env:
           COMPOSER_AUTH: '${{ secrets.COMPOSER_AUTH_JSON }}'
         with:
@@ -155,6 +150,7 @@ jobs:
 
       - name: Run Deployer
         env:
+          ENVIRONMENT: ${{ inputs.ENVIRONMENT }}
           DEPLOY_HOSTNAME: ${{ secrets.DEPLOY_HOSTNAME }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
