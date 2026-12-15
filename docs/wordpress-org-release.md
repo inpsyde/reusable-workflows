@@ -140,20 +140,20 @@ To preview trunk before publishing, run the workflow twice with the same `PLUGIN
 
 ### Inputs
 
-| Name | Required | Default | Description |
-| --- | --- | --- | --- |
-| `SVN_PLUGIN_SLUG` | yes | — | WordPress.org plugin slug (e.g. `my-plugin`) |
-| `PLUGIN_VERSION` | yes | — | Version to publish, must be `MAJOR.MINOR.PATCH` |
-| `GIT_REF` | yes | — | Git ref to publish (tag, branch, or commit SHA) |
-| `DRY_RUN` | no | `false` | Upload trunk as an artifact instead of committing to SVN |
-| `UPDATE_TRUNK_ONLY` | no | `true` | Sync trunk only; skip tag creation |
+| Name                | Required | Default | Description                                              |
+|---------------------|----------|---------|----------------------------------------------------------|
+| `SVN_PLUGIN_SLUG`   | yes      | —       | WordPress.org plugin slug (e.g. `my-plugin`)             |
+| `PLUGIN_VERSION`    | yes      | —       | Version to publish, must be `MAJOR.MINOR.PATCH`          |
+| `GIT_REF`           | yes      | —       | Git ref to publish (tag, branch, or commit SHA)          |
+| `DRY_RUN`           | no       | `false` | Upload trunk as an artifact instead of committing to SVN |
+| `UPDATE_TRUNK_ONLY` | no       | `true`  | Sync trunk only; skip tag creation                       |
 
 ### Secrets
 
-| Name | Required | Description |
-| --- | --- | --- |
-| `SVN_USERNAME` | yes | WordPress.org SVN username |
-| `SVN_PASSWORD` | yes | WordPress.org SVN password |
+| Name           | Required | Description                |
+|----------------|----------|----------------------------|
+| `SVN_USERNAME` | yes      | WordPress.org SVN username |
+| `SVN_PASSWORD` | yes      | WordPress.org SVN password |
 
 > [!NOTE]
 > WordPress.org SVN does not support SSH keys or tokens. The `SVN_USERNAME` and `SVN_PASSWORD` secrets are the only supported authentication method.
