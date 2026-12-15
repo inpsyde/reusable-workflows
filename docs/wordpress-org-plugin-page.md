@@ -98,14 +98,14 @@ git push -u origin HEAD
 
 Make each change on a branch created as described in [Choosing `GIT_REF`](#choosing-git_ref), and check the dry run before publishing.
 
-| Task | Change on the branch | `SYNC_README` | `SYNC_ASSETS` |
-|---|---|---|---|
-| Bump `Tested up to`, add or remove a promo link | `readme.txt` | `true` | `false` |
-| Campaign banner | Replace `banner-*.png` in `.wordpress-org/` | `false` | `true` |
-| Revert the campaign banner | `git revert` the banner commit, and merge the revert into your development branch too | `false` | `true` |
-| New screenshots | `screenshot-N.png` and its caption in `== Screenshots ==` | `true` | `true` |
-| Playground preview | Add `blueprints/blueprint.json`, then make the preview public in the plugin's **Advanced View** | `false` | `true` |
-| Keep assets current after each release | None, see below | `false` | `true` |
+| Task                                            | Change on the branch                                                                            | `SYNC_README` | `SYNC_ASSETS` |
+|-------------------------------------------------|-------------------------------------------------------------------------------------------------|---------------|---------------|
+| Bump `Tested up to`, add or remove a promo link | `readme.txt`                                                                                    | `true`        | `false`       |
+| Campaign banner                                 | Replace `banner-*.png` in `.wordpress-org/`                                                     | `false`       | `true`        |
+| Revert the campaign banner                      | `git revert` the banner commit, and merge the revert into your development branch too           | `false`       | `true`        |
+| New screenshots                                 | `screenshot-N.png` and its caption in `== Screenshots ==`                                       | `true`        | `true`        |
+| Playground preview                              | Add `blueprints/blueprint.json`, then make the preview public in the plugin's **Advanced View** | `false`       | `true`        |
+| Keep assets current after each release          | None, see below                                                                                 | `false`       | `true`        |
 
 The release workflow doesn't publish `.wordpress-org/` (it's excluded via `.distignore`, see [Adopting the workflow](#adopting-the-workflow)), so assets changed in Git only reach WordPress.org with this workflow. To publish them with every release, run it right after the release:
 
@@ -235,12 +235,12 @@ Any file with a name WordPress.org would ignore fails the validation. On top of 
 
 Hidden files like `.gitkeep` are ignored.
 
-| Type | File names | Formats | Max size |
-|---|---|---|---|
-| Banner | `banner-772x250`, `banner-1544x500` | png, jpg, jpeg, gif | 4 MB |
-| Icon | `icon-128x128`, `icon-256x256`, `icon.svg` | png, jpg, jpeg, gif (`icon.svg` requires one of them as fallback) | 1 MB |
-| Screenshot | `screenshot-1`, `screenshot-2`, … | png, jpg, jpeg, gif | 10 MB |
-| Blueprint | `blueprints/blueprint.json`, `blueprints/blueprint-<name>.json` | JSON object or array, max. 10 files | 100 KB |
+| Type       | File names                                                      | Formats                                                           | Max size |
+|------------|-----------------------------------------------------------------|-------------------------------------------------------------------|----------|
+| Banner     | `banner-772x250`, `banner-1544x500`                             | png, jpg, jpeg, gif                                               | 4 MB     |
+| Icon       | `icon-128x128`, `icon-256x256`, `icon.svg`                      | png, jpg, jpeg, gif (`icon.svg` requires one of them as fallback) | 1 MB     |
+| Screenshot | `screenshot-1`, `screenshot-2`, …                               | png, jpg, jpeg, gif                                               | 10 MB    |
+| Blueprint  | `blueprints/blueprint.json`, `blueprints/blueprint-<name>.json` | JSON object or array, max. 10 files                               | 100 KB   |
 
 Banners, icons, and screenshots can be localized with an `-rtl` and/or a locale suffix, e.g. `banner-772x250-rtl.png`, `banner-1544x500-de.png`, or `screenshot-1-es_ES.png`. Screenshot captions come from the `== Screenshots ==` section of `readme.txt`. See [Plugin Assets](https://developer.wordpress.org/plugins/wordpress-org/plugin-assets/) for details.
 
@@ -254,23 +254,23 @@ Banners, icons, and screenshots can be localized with an `-rtl` and/or a locale 
 
 ### Inputs
 
-| Name | Required | Default | Description |
-|---|---|---|---|
-| `SVN_PLUGIN_SLUG` | yes | — | WordPress.org plugin slug (e.g. `my-plugin`) |
-| `GIT_REF` | yes | — | Git ref to read `readme.txt` and the assets directory from (tag, branch, or full 40-character commit SHA) |
-| `SYNC_README` | no | `true` | Update `readme.txt` in SVN trunk and in the tag referenced by `Stable tag` |
-| `SYNC_ASSETS` | no | `true` | Mirror `ASSETS_DIR` to the SVN `/assets` directory |
-| `ASSETS_DIR` | no | `.wordpress-org` | Directory in the Git repository holding the WordPress.org assets |
-| `DRY_RUN` | no | `true` | Upload the files that would be committed as an artifact instead of committing to SVN |
+| Name              | Required | Default          | Description                                                                                               |
+|-------------------|----------|------------------|-----------------------------------------------------------------------------------------------------------|
+| `SVN_PLUGIN_SLUG` | yes      | —                | WordPress.org plugin slug (e.g. `my-plugin`)                                                              |
+| `GIT_REF`         | yes      | —                | Git ref to read `readme.txt` and the assets directory from (tag, branch, or full 40-character commit SHA) |
+| `SYNC_README`     | no       | `true`           | Update `readme.txt` in SVN trunk and in the tag referenced by `Stable tag`                                |
+| `SYNC_ASSETS`     | no       | `true`           | Mirror `ASSETS_DIR` to the SVN `/assets` directory                                                        |
+| `ASSETS_DIR`      | no       | `.wordpress-org` | Directory in the Git repository holding the WordPress.org assets                                          |
+| `DRY_RUN`         | no       | `true`           | Upload the files that would be committed as an artifact instead of committing to SVN                      |
 
 At least one of `SYNC_README` and `SYNC_ASSETS` must be enabled.
 
 ### Secrets
 
-| Name | Required | Description |
-|---|---|---|
-| `SVN_USERNAME` | yes | WordPress.org SVN username |
-| `SVN_PASSWORD` | yes | WordPress.org SVN password |
+| Name           | Required | Description                |
+|----------------|----------|----------------------------|
+| `SVN_USERNAME` | yes      | WordPress.org SVN username |
+| `SVN_PASSWORD` | yes      | WordPress.org SVN password |
 
 > [!NOTE]
 > WordPress.org SVN does not support SSH keys or tokens. The `SVN_USERNAME` and `SVN_PASSWORD` secrets are the only supported authentication method.
