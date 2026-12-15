@@ -99,7 +99,7 @@ git push -u origin HEAD
 Make each change on a branch created as described in [Choosing `GIT_REF`](#choosing-git_ref), and check the dry run before publishing.
 
 | Task | Change on the branch | `SYNC_README` | `SYNC_ASSETS` |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Bump `Tested up to`, add or remove a promo link | `readme.txt` | `true` | `false` |
 | Campaign banner | Replace `banner-*.png` in `.wordpress-org/` | `false` | `true` |
 | Revert the campaign banner | `git revert` the banner commit, and merge the revert into your development branch too | `false` | `true` |
@@ -236,7 +236,7 @@ Any file with a name WordPress.org would ignore fails the validation. On top of 
 Hidden files like `.gitkeep` are ignored.
 
 | Type | File names | Formats | Max size |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Banner | `banner-772x250`, `banner-1544x500` | png, jpg, jpeg, gif | 4 MB |
 | Icon | `icon-128x128`, `icon-256x256`, `icon.svg` | png, jpg, jpeg, gif (`icon.svg` requires one of them as fallback) | 1 MB |
 | Screenshot | `screenshot-1`, `screenshot-2`, … | png, jpg, jpeg, gif | 10 MB |
@@ -255,7 +255,7 @@ Banners, icons, and screenshots can be localized with an `-rtl` and/or a locale 
 ### Inputs
 
 | Name | Required | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `SVN_PLUGIN_SLUG` | yes | — | WordPress.org plugin slug (e.g. `my-plugin`) |
 | `GIT_REF` | yes | — | Git ref to read `readme.txt` and the assets directory from (tag, branch, or full 40-character commit SHA) |
 | `SYNC_README` | no | `true` | Update `readme.txt` in SVN trunk and in the tag referenced by `Stable tag` |
@@ -268,7 +268,7 @@ At least one of `SYNC_README` and `SYNC_ASSETS` must be enabled.
 ### Secrets
 
 | Name | Required | Description |
-|---|---|---|
+| --- | --- | --- |
 | `SVN_USERNAME` | yes | WordPress.org SVN username |
 | `SVN_PASSWORD` | yes | WordPress.org SVN password |
 

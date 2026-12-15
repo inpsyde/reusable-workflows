@@ -141,7 +141,7 @@ To preview trunk before publishing, run the workflow twice with the same `PLUGIN
 ### Inputs
 
 | Name | Required | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `SVN_PLUGIN_SLUG` | yes | — | WordPress.org plugin slug (e.g. `my-plugin`) |
 | `PLUGIN_VERSION` | yes | — | Version to publish, must be `MAJOR.MINOR.PATCH` |
 | `GIT_REF` | yes | — | Git ref to publish (tag, branch, or commit SHA) |
@@ -151,7 +151,7 @@ To preview trunk before publishing, run the workflow twice with the same `PLUGIN
 ### Secrets
 
 | Name | Required | Description |
-|---|---|---|
+| --- | --- | --- |
 | `SVN_USERNAME` | yes | WordPress.org SVN username |
 | `SVN_PASSWORD` | yes | WordPress.org SVN password |
 
