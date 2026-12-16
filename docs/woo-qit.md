@@ -63,6 +63,7 @@ jobs:
 | `PLUGIN_FOLDER_NAME` | `''`           | The name of the plugin folder/slug (falls back to the repository name)                                                                                                          |
 | `QIT_TEST`           | `'activation'` | The name of the QIT test to run (activation, security, ...)                                                                                                                     |
 | `QIT_OPTIONS`        | `''`           | The string with additional QIT options, such as `'--wordpress_version=6.5.1 --optional_features=hpos'`                                                                          |
+| `ALLOW_WARNINGS`     | `false`        | Whether to pass the job when QIT reports only warnings (exit code 3). The warnings are shown as an annotation                                                                   |
 
 ## Secrets
 

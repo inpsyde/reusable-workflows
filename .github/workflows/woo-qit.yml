@@ -33,6 +33,11 @@ on:
         default: ''
         required: false
         type: string
+      ALLOW_WARNINGS:
+        description: Whether to pass the job when QIT reports only warnings (exit code 3). The warnings are shown as an annotation.
+        type: boolean
+        default: false
+        required: false
     secrets:
       WOO_PARTNER_USER:
         description: The Woo.com email.
@@ -112,4 +117,16 @@ jobs:
         run: ./qit partner:add --user="${{ env.WOO_PARTNER_USER }}" --qit_token="${{ env.WOO_PARTNER_SECRET }}"
 
       - name: Run QIT tests
-        run: ./qit run:${{ inputs.QIT_TEST }} ${{ steps.plugin-folder-name.outputs.plugin-folder-name }} --zip=package/plugin.zip ${{ inputs.QIT_OPTIONS }} --print-report-url
+        env:
+          ALLOW_WARNINGS: ${{ inputs.ALLOW_WARNINGS }}
+          QIT_TEST: ${{ inputs.QIT_TEST }}
+        run: |
+          set +e
+          ./qit run:${{ inputs.QIT_TEST }} ${{ steps.plugin-folder-name.outputs.plugin-folder-name }} --zip=package/plugin.zip ${{ inputs.QIT_OPTIONS }} --print-report-url | tee qit-output.txt
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 3 ] && [ "$ALLOW_WARNINGS" = "true" ]; then
+            report_url=$(grep -o 'https://qit.woo.com[^ ]*qit_results=[^ ]*' qit-output.txt | head -n 1)
+            echo "::warning title=QIT ${QIT_TEST}::QIT reported warnings only (exit code 3). Report: ${report_url:-see the log}"
+            exit 0
+          fi
+          exit "$status"
