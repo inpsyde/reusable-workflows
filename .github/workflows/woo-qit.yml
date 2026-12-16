@@ -38,6 +38,11 @@ on:
         type: boolean
         default: false
         required: false
+      TIMEOUT_MINUTES:
+        description: Maximum number of minutes the job may run before it is cancelled.
+        default: 5
+        required: false
+        type: number
     secrets:
       WOO_PARTNER_USER:
         description: The Woo.com email.
@@ -49,7 +54,7 @@ on:
 jobs:
   qit:
     name: Run Woo QIT
-    timeout-minutes: 5
+    timeout-minutes: ${{ inputs.TIMEOUT_MINUTES }}
     runs-on: ubuntu-latest
     env:
       PLUGIN_FOLDER_NAME: ${{ inputs.PLUGIN_FOLDER_NAME }}

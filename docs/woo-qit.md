@@ -64,6 +64,7 @@ jobs:
 | `QIT_TEST`           | `'activation'` | The name of the QIT test to run (activation, security, ...)                                                                                                                     |
 | `QIT_OPTIONS`        | `''`           | The string with additional QIT options, such as `'--wordpress_version=6.5.1 --optional_features=hpos'`                                                                          |
 | `ALLOW_WARNINGS`     | `false`        | Whether to pass the job when QIT reports only warnings (exit code 3). The warnings are shown as an annotation                                                                   |
+| `TIMEOUT_MINUTES`    | `5`            | Maximum number of minutes the job may run before it is cancelled                                                                                                                |
 
 ## Secrets
 
