@@ -4,8 +4,19 @@ on:
   workflow_call:
     inputs:
       ARTIFACT_NAME:
-        description: The name of the generated artifact, usually the output of the archive creation workflow.
-        required: true
+        description: The name of the generated artifact, usually the output of the archive creation workflow. Set either this or ARTIFACT_PATTERN.
+        default: ''
+        required: false
+        type: string
+      ARTIFACT_PATTERN:
+        description: A glob pattern that matches the name of exactly one artifact, for when the exact name is not known. Set either this or ARTIFACT_NAME. The caller must grant the actions read permission.
+        default: ''
+        required: false
+        type: string
+      RUN_ID:
+        description: The ID of the workflow run that uploaded the artifact (falls back to the current run). The caller must grant the actions read permission.
+        default: ''
+        required: false
         type: string
       PLUGIN_FOLDER_NAME:
         description: The name of the plugin folder/slug (falls back to the repository name).
@@ -22,6 +33,16 @@ on:
         default: ''
         required: false
         type: string
+      ALLOW_WARNINGS:
+        description: Whether to pass the job when QIT reports only warnings (exit code 3). The warnings are shown as an annotation.
+        type: boolean
+        default: false
+        required: false
+      TIMEOUT_MINUTES:
+        description: Maximum number of minutes the job may run before it is cancelled.
+        default: 5
+        required: false
+        type: number
     secrets:
       WOO_PARTNER_USER:
         description: The Woo.com email.
@@ -33,7 +54,7 @@ on:
 jobs:
   qit:
     name: Run Woo QIT
-    timeout-minutes: 5
+    timeout-minutes: ${{ inputs.TIMEOUT_MINUTES }}
     runs-on: ubuntu-latest
     env:
       PLUGIN_FOLDER_NAME: ${{ inputs.PLUGIN_FOLDER_NAME }}
@@ -41,11 +62,48 @@ jobs:
       WOO_PARTNER_SECRET: ${{ secrets.WOO_PARTNER_SECRET }}
       QIT_DISABLE_ONBOARDING: yes
     steps:
+      - name: Resolve artifact name
+        id: artifact
+        env:
+          ARTIFACT_NAME: ${{ inputs.ARTIFACT_NAME }}
+          ARTIFACT_PATTERN: ${{ inputs.ARTIFACT_PATTERN }}
+          RUN_ID: ${{ inputs.RUN_ID || github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if { [ -z "$ARTIFACT_NAME" ] && [ -z "$ARTIFACT_PATTERN" ]; } || { [ -n "$ARTIFACT_NAME" ] && [ -n "$ARTIFACT_PATTERN" ]; }; then
+            echo "::error::Set exactly one of ARTIFACT_NAME and ARTIFACT_PATTERN."
+            exit 1
+          fi
+          if [ -n "$ARTIFACT_NAME" ]; then
+            echo "name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Resolve the pattern to one name up front: download-artifact extracts a single
+          # pattern match directly into the target path, but several matches into subdirectories.
+          names=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.expired | not) | .name' | sort -u)
+          matches=()
+          while IFS= read -r name; do
+            # shellcheck disable=SC2053 # Unquoted on purpose, to match as a glob.
+            if [ -n "$name" ] && [[ "$name" == $ARTIFACT_PATTERN ]]; then
+              matches+=("$name")
+            fi
+          done <<< "$names"
+          if [ "${#matches[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one artifact matching '$ARTIFACT_PATTERN' in run $RUN_ID, found ${#matches[@]}: ${matches[*]}"
+            exit 1
+          fi
+          echo "Using artifact ${matches[0]}"
+          echo "name=${matches[0]}" >> "$GITHUB_OUTPUT"
+
       - name: Download Artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4.4.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.ARTIFACT_NAME }}
+          name: ${{ steps.artifact.outputs.name }}
           path: package
+          run-id: ${{ inputs.RUN_ID || github.run_id }}
+          github-token: ${{ inputs.RUN_ID != '' && github.token || '' }}
 
       - name: Set up plugin folder name
         id: plugin-folder-name
@@ -64,4 +122,16 @@ jobs:
         run: ./qit partner:add --user="${{ env.WOO_PARTNER_USER }}" --qit_token="${{ env.WOO_PARTNER_SECRET }}"
 
       - name: Run QIT tests
-        run: ./qit run:${{ inputs.QIT_TEST }} ${{ steps.plugin-folder-name.outputs.plugin-folder-name }} --zip=package/plugin.zip ${{ inputs.QIT_OPTIONS }} --print-report-url
+        env:
+          ALLOW_WARNINGS: ${{ inputs.ALLOW_WARNINGS }}
+          QIT_TEST: ${{ inputs.QIT_TEST }}
+        run: |
+          set +e
+          ./qit run:${{ inputs.QIT_TEST }} ${{ steps.plugin-folder-name.outputs.plugin-folder-name }} --zip=package/plugin.zip ${{ inputs.QIT_OPTIONS }} --print-report-url | tee qit-output.txt
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 3 ] && [ "$ALLOW_WARNINGS" = "true" ]; then
+            report_url=$(grep -o 'https://qit.woo.com[^ ]*qit_results=[^ ]*' qit-output.txt | head -n 1)
+            echo "::warning title=QIT ${QIT_TEST}::QIT reported warnings only (exit code 3). Report: ${report_url:-see the log}"
+            exit 0
+          fi
+          exit "$status"
